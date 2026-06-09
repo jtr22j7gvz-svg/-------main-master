@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>우리 반 여론을 잡아라! (v5 완결판)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@300;400;700;900&display=swap');
+        body { font-family: 'Noto Sans KR', sans-serif; }
+        .chalk-title { font-family: 'Nanum Pen Script', cursive; font-size: 3.5rem; }
+        .step-active { background-color: #facc15; color: #1e293b; font-weight: bold; transform: scale(1.05); }
+        .step-inactive { background-color: #475569; color: #cbd5e1; }
+        
+        /* 극적 연출을 위한 줄다리기 애니메이션 */
+        @keyframes tugOfWar {
+            0% { width: 50%; }
+            20% { width: 30%; }
+            40% { width: 70%; }
+            60% { width: 35%; }
+            80% { width: 65%; }
+            100% { width: 50%; }
+        }
+        .animate-tug {
+            animation: tugOfWar 0.8s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col">
+
+    <script>
+        const state = {
+            role: null,
+            studentName: '',
+            roomCode: '',
+            currentStep: 0,
+            topic: '초등학교 내 스마트폰 사용을 전면 금지해야 하는가?',
+            context: '최근 스마트폰 과의존으로 인한 수업 방해가 심각하다는 의견과, 디지털 리터러시 교육을 위해 자율적으로 허용해야 한다는 의견이 팽팽히 맞서고 있습니다.',
+            slidesUrl: '', 
+            
+            proEssay: '최근 초등학교 교실에서 스마트폰으로 인한 수업 방해와 사이버 폭력, 과의존 문제가 심각해지고 있습니다. 수업 시간에 스마트폰을 몰래 사용하느라 교사의 설명에 집중하지 못하는 학생들이 많습니다. 학교라는 공간 내에서는 전면 금지하여 학생들이 학업에 완전히 몰입하고, 친구들과 건강하게 소통할 수 있는 환경을 보장해야 합니다.',
+            conEssay: '스마트폰은 단순한 오락 기구가 아니라 현대 사회를 살아가는 데 필수적인 디지털 리터러시를 기르는 교육적 도구입니다. 무조건적인 전면 금지는 디지털 시대에 역행하는 일방적인 규제일 뿐입니다. 학교는 스마트폰을 무조건 막기보다, 유익하게 활용하고 스스로 조절하는 방법을 가르치는 공간이 되어야 합니다.',
+
+            rebuttalRaw: "참석자1(찬성): 스마트폰을 켜두는 것만으로도 집중력이 분산됩니다. 완전히 수거해야 수업 분위기가 잡힙니다.\n참석자2(반대): 하지만 위급한 연락이 올 수도 있고, 스마트폰을 활용한 탐구 수업도 늘어나는 추세인데 일괄 수거는 과도한 통제입니다.\n참석자1(찬성): 교육용 태블릿이 따로 있다면 스마트폰은 차단하는 게 집중력에 훨씬 유리합니다.\n참석자2(반대): 통제 위주의 규칙은 아이들의 자율적 조절 능력을 오히려 망가뜨립니다.",
+            closingRaw: "찬성 대표: 학교 안에서만큼은 스마트폰 대신 친구 얼굴을 보고 대화할 수 있게 전면 금지 정책이 꼭 도입되어야 합니다.\n반대 대표: 스마트폰과 공존하는 방법을 가르치는 것이 진정한 미래 교육입니다. 전면 금지 대신 약속 정하기를 제안합니다.",
+            
+            proRebuttal: '스마트폰 수거가 교실 집중력 및 수업 분위기 확립의 핵심 요인임을 강조함.',
+            conRebuttal: '위급 상황 연락 및 에듀테크 활용 리터러시를 위한 자율 제어가 대안임을 주장함.',
+            proClosing: '인간 중심 소통과 학업 환경 차단을 위해 금지 정책 도입을 확정 지을 것을 촉구함.',
+            conClosing: '일방적인 통제보다 스스로 약속을 정하고 활용하는 스마트 조절 능력을 가르칠 것을 제안함.',
+            
+            roster: ['강민준', '김서연', '이도현', '박예은', '최준우', '정윤아', '윤지후', '한소율', '임도윤', '오지민'],
+            votes: { step0: [], step2: [], step3: [], step5: [] },
+
+            aiRoundScores: { essay: { pro: 86, con: 84 }, rebuttal: { pro: 82, con: 85 }, closing: { pro: 88, con: 83 } },
+            aiScores: { pro: 85, con: 84 },
+            aiAnalysis: "Gemini 분석 대기 중..."
+        };
+
+        let ntfyTopic = '';
+        let eventSource = null;
+        let myChart = null;
+
+        function generateRoomCode() { return Math.floor(1000 + Math.random() * 9000).toString(); }
+
+        function connectNtfy(code) {
+            state.roomCode = code;
+            ntfyTopic = `debate_room_${code}`;
+            if(eventSource) eventSource.close();
+            
+            eventSource = new EventSource(`https://ntfy.sh/${ntfyTopic}/sse`);
+            eventSource.onmessage = (e) => {
+                const data = JSON.parse(e.data);
+                
+                // 학생 화면 동기화 버그 완벽 수정 (이름표 정확히 매칭)
+                if (data.tags && data.tags.includes('control') && state.role === 'student') {
+                    const payload = JSON.parse(data.message);
+                    
+                    if (payload.step !== undefined) state.currentStep = payload.step;
+                    if (payload.topic !== undefined) state.topic = payload.topic;
+                    if (payload.roster !== undefined) state.roster = payload.roster;
+                    
+                    // 명단에 내 이름이 없으면 초기화
+                    if (state.studentName && !state.roster.includes(state.studentName)) {
+                        state.studentName = '';
+                        document.getElementById('student-name-display').innerText = '이름 미설정';
+                    }
+
+                    if (!state.studentName) { renderStudentNameSelection(); } else { renderStudent(); }
+                    
+                } else if (data.tags && data.tags.includes('vote') && state.role === 'teacher') {
+                    const voteData = JSON.parse(data.message);
+                    const stepKey = `step${voteData.step}`;
+                    if(!state.votes[stepKey]) state.votes[stepKey] = [];
+                    state.votes[stepKey] = state.votes[stepKey].filter(v => v.name !== voteData.name);
+                    state.votes[stepKey].push(voteData);
+                    updateTeacherUI();
+                } else if (data.tags && data.tags.includes('sync_req') && state.role === 'teacher') {
+                    syncStepToStudents();
+                }
+            };
+        }
+
+        async function sendNtfy(message, tags) {
+            if(!ntfyTopic) return;
+            await fetch(`https://ntfy.sh/${ntfyTopic}`, { method: 'POST', body: JSON.stringify(message), headers: { 'Tags': tags } });
+        }
+
+        function syncStepToStudents() {
+            if (state.role !== 'teacher') return;
+            // 학생에게 꼭 필요한 가벼운 정보 3가지만 보냅니다.
+            const payload = {
+                step: state.currentStep, 
+                topic: state.topic, 
+                roster: state.roster
+            };
+            sendNtfy(payload, 'control');
+        }
+
+// ▼▼▼ 새롭게 추가할 스트리밍 통신 엔진 ▼▼▼
+async function requestGemini(prompt, onText) {
+    const response = await fetch("/api/gemini", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+        },
+        body: JSON.stringify({ prompt }),
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text().catch(() => "");
+        throw new Error(errorText || `서버 요청에 실패했습니다. HTTP ${response.status}`);
+    }
+
+    // ⭐️ 추가된 방어 로직: 넷티파이 에러 페이지를 스트림으로 오해하고 파싱하는 것을 방지
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/event-stream")) {
+        const responseText = await response.text();
+        throw new Error(`서버가 SSE 응답을 반환하지 않았습니다. Content-Type: ${contentType}\n${responseText}`);
+    }
+
+    if (!response.body) {
+        throw new Error("브라우저에서 스트리밍 응답을 읽을 수 없습니다.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    const processEvent = (eventText) => {
+        const data = eventText
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n")
+            .trim();
+
+        if (!data || data === "[DONE]") return;
+
+        try {
+            const parsed = JSON.parse(data);
+            const text = parsed.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("") || "";
+            if (text) onText(text);
+        } catch (error) {
+            console.warn("SSE 데이터 파싱 실패:", data, error);
+        }
+    };
+
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const events = buffer.split(/\r?\n\r?\n/);
+            buffer = events.pop() || "";
+
+            for (const eventText of events) {
+                processEvent(eventText);
+            }
+        }
+        
+        buffer += decoder.decode();
+        if (buffer.trim()) processEvent(buffer);
+        
+    } finally {
+        reader.releaseLock();
+    }
+}
+// ▲▲▲ 여기까지 추가 ▲▲▲
+    </script>
+
+    <div id="role-selection-screen" class="flex-1 flex flex-col items-center justify-center p-6">
+        <div class="text-center mb-10">
+            <h1 class="chalk-title text-yellow-400 mb-2">💬 우리 반 여론을 잡아라!</h1>
+            <p class="text-slate-400 text-lg">AI 심판과 우리 반 투표단이 함께하는 양방향 토론 플랫폼</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-2xl">
+            <button onclick="initTeacher()" class="bg-indigo-600 hover:bg-indigo-500 p-8 rounded-2xl shadow-2xl flex flex-col text-left transition-transform hover:-translate-y-2 cursor-pointer">
+                <i class="fa-solid fa-chalkboard-user text-6xl mb-4 text-indigo-200"></i>
+                <span class="text-2xl font-bold text-white">선생님 화면으로 시작</span>
+                <span class="text-indigo-200 text-sm mt-2">명단 입력, 슬라이드 및 단일 클로바노트 파일 전사, 다면 심사 가동</span>
+            </button>
+            <button onclick="initStudentModal()" class="bg-emerald-600 hover:bg-emerald-500 p-8 rounded-2xl shadow-2xl flex flex-col text-left transition-transform hover:-translate-y-2 cursor-pointer">
+                <i class="fa-solid fa-user-graduate text-6xl mb-4 text-emerald-200"></i>
+                <span class="text-2xl font-bold text-white">학생 투표단으로 참여</span>
+                <span class="text-emerald-200 text-sm mt-2">개인 기기로 실시간 여론조사 참여 및 실시간 변경 피드 확인</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="student-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+        <div class="bg-slate-800 p-6 rounded-2xl w-full max-w-md border border-slate-700">
+            <h3 class="text-xl font-bold mb-4 text-white"><i class="fa-solid fa-key text-yellow-400 mr-2"></i>클래스 연동 코드 입력</h3>
+            <input type="number" id="input-room-code" placeholder="4자리 숫자 코드" class="w-full bg-slate-900 border border-slate-600 rounded-xl p-3 text-center text-2xl tracking-widest font-bold text-yellow-400 mb-4">
+            <div class="flex gap-3">
+                <button onclick="closeStudentModal()" class="flex-1 bg-slate-700 p-3 rounded-xl font-bold text-white">취소</button>
+                <button onclick="initStudent()" class="flex-1 bg-emerald-600 p-3 rounded-xl font-bold text-white">입장하기</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="teacher-dashboard" class="hidden flex-1 flex-col">
+        <header class="bg-slate-800 border-b border-slate-700 p-4 sticky top-0 z-40 shadow-md">
+            <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <span class="bg-indigo-900 text-indigo-300 font-bold px-3 py-1 rounded-full text-sm">교사용</span>
+                    <h2 class="text-xl font-black text-yellow-400">우리 반 여론을 잡아라!</h2>
+                </div>
+                <div class="flex items-center gap-4 bg-slate-900 px-4 py-2 rounded-xl border border-slate-700">
+                    <span class="text-slate-400 text-xs font-bold">입장 코드: <span class="text-2xl font-black text-yellow-400 ml-1" id="room-code-display">0000</span></span>
+                    <div id="qrcode" class="w-10 h-10 bg-white p-0.5 rounded"><img id="qr-img" src="" alt="QR" class="w-full h-full"></div>
+                    <button onclick="toggleSettingsModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer">
+                        <i class="fa-solid fa-gear"></i> 토론 설정 변경
+                    </button>
+                    <button onclick="resetDebateRoom()" class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-md">
+                        <i class="fa-solid fa-power-off"></i> 방 폭파 및 초기화
+                    </button>
+                    <button onclick="toggleHistoryModal()" class="bg-slate-700 text-xs px-2 py-1.5 rounded text-slate-200 hover:bg-slate-600"><i class="fa-solid fa-clock-rotate-left mr-1"></i>기록 보기</button>
+                </div>
+            </div>
+
+            <div class="max-w-7xl mx-auto mt-4 overflow-x-auto flex items-center justify-between gap-2 border-t border-slate-700/50 pt-3 text-center">
+                <button onclick="jumpToStep(0)" id="btn-step-0" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">0. 여론 사전조사</button>
+                <button onclick="jumpToStep(1)" id="btn-step-1" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">1. 주제 소개</button>
+                <button onclick="jumpToStep(2)" id="btn-step-2" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">2. 주장 펼치기</button>
+                <button onclick="jumpToStep(3)" id="btn-step-3" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">3. 반론하기</button>
+                <button onclick="jumpToStep(4)" id="btn-step-4" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">4. 주장 다지기</button>
+                <button onclick="jumpToStep(5)" id="btn-step-5" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">5. 최종 투표</button>
+                <button onclick="jumpToStep(6)" id="btn-step-6" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">6. AI 종합 평가</button>
+                <button onclick="jumpToStep(7)" id="btn-step-7" class="step-inactive flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl cursor-pointer">7. 최종 결과 🏆</button>
+            </div>
+        </header>
+
+        <div class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <main class="lg:col-span-3 bg-slate-800/60 border border-slate-700/60 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+                <div id="teacher-step-content" class="flex-1 mb-6"></div>
+                <div class="flex items-center justify-between border-t border-slate-700 pt-4">
+                    <button onclick="prevStep()" class="bg-slate-700 hover:bg-slate-600 px-5 py-2.5 rounded-xl font-bold text-white cursor-pointer"><i class="fa-solid fa-arrow-left"></i> 이전 단계</button>
+                    <button onclick="nextStep()" class="bg-indigo-600 hover:bg-indigo-500 px-6 py-2.5 rounded-xl font-bold text-white cursor-pointer">다음 단계 <i class="fa-solid fa-arrow-right"></i></button>
+                </div>
+            </main>
+
+            <aside class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow-xl flex flex-col justify-between h-[580px]">
+                <div>
+                    <div class="border-b border-slate-700 pb-2 mb-3">
+                        <h3 class="font-bold text-slate-300 flex items-center justify-between">
+                            <span><i class="fa-solid fa-users text-indigo-400 mr-2"></i>판정단 실시간 현황</span>
+                            <span id="vote-count-badge" class="bg-indigo-900 text-indigo-300 px-2 py-0.5 rounded-full text-xs">0 / 0</span>
+                        </h3>
+                    </div>
+                    <div id="roster-list" class="overflow-y-auto max-h-[380px] space-y-2 text-sm"></div>
+                </div>
+                <div class="bg-slate-900/50 p-2.5 rounded-xl">
+                    <button onclick="simulateVotes()" class="w-full text-xs bg-indigo-900/50 border border-indigo-700 p-2 rounded-lg text-indigo-200 cursor-pointer hover:bg-indigo-900/80">학생단 전체 가상 투표 시뮬레이션</button>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <div id="student-dashboard" class="hidden flex-1 flex flex-col max-w-2xl w-full mx-auto p-4 justify-between">
+        <header class="bg-slate-800 border border-slate-700 p-4 rounded-2xl flex items-center justify-between shadow-md mb-4">
+            <div>
+                <span class="bg-emerald-900 border border-emerald-500 text-emerald-300 font-bold px-2.5 py-0.5 rounded-full text-xs">학생 판정단</span>
+                <h3 id="student-name-display" class="text-lg font-bold text-white mt-1">이름 미설정</h3>
+            </div>
+            <div class="text-right"><span id="student-room-display" class="font-mono font-black text-yellow-400 text-xl">0000</span></div>
+        </header>
+        <main id="student-main-content" class="flex-1 bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl flex flex-col justify-center min-h-[350px]"></main>
+    </div>
+
+    <div id="settings-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-slate-800 p-6 rounded-2xl w-full max-w-xl border border-slate-700 my-8">
+            <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
+                <h3 class="text-xl font-black flex items-center text-white gap-2">
+                    <i class="fa-solid fa-sliders text-yellow-400"></i> 스마트 토론 마스터 허브 설정
+                </h3>
+                <button onclick="toggleSettingsModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            
+            <div class="space-y-4 text-sm">
+                <div>
+                    <label class="block text-emerald-400 font-bold mb-1">👥 토론 배심원단(학생명단) 입력 (쉼표 구분)</label>
+                    <textarea id="setup-roster" rows="2" class="w-full bg-slate-900 border border-slate-700 p-3 rounded-xl text-white font-mono tracking-wide text-xs focus:border-indigo-500 outline-none" placeholder="강민준, 김서연, 이도현, 박예은..."></textarea>
+                    <span class="text-[11px] text-slate-500 mt-1 block">※ 명단에 적힌 아이들이 각자 패드로 로그인할 때 선택할 수 있는 이름 리스트가 생성됩니다.</span>
+                </div>
+                <div>
+                    <label class="block text-yellow-300 font-bold mb-1">📢 토론 핵심 주제</label>
+                    <input type="text" id="setup-topic" class="w-full bg-slate-900 border border-slate-700 p-3 rounded-xl text-white font-bold focus:border-indigo-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-bold mb-1">📝 안건 배경 설명 (주제 소개 화면 표시용)</label>
+                    <textarea id="setup-context" rows="2" class="w-full bg-slate-900 border border-slate-700 p-3 rounded-xl text-white focus:border-indigo-500 outline-none"></textarea>
+                </div>
+                <div>
+                    <label class="block text-indigo-300 font-bold mb-1"><i class="fa-brands fa-google-drive mr-1"></i> 구글 슬라이드 임베드 주소</label>
+                    <input type="text" id="setup-slides" placeholder="https://docs.google.com/presentation/d/.../embed?..." class="w-full bg-slate-900 border border-slate-700 p-2.5 rounded-xl text-xs text-slate-300 outline-none">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-700 pt-3">
+                    <div>
+                        <label class="block text-indigo-400 font-bold mb-1">🔵 찬성 측 준비 논설문</label>
+                        <textarea id="setup-pro-essay" rows="3" class="w-full bg-slate-900 border border-slate-700 p-2.5 rounded-xl text-xs text-slate-200 font-serif outline-none"></textarea>
+                    </div>
+                    <div>
+                        <label class="block text-emerald-400 font-bold mb-1">🟢 반대 측 준비 논설문</label>
+                        <textarea id="setup-con-essay" rows="3" class="w-full bg-slate-900 border border-slate-700 p-2.5 rounded-xl text-xs text-slate-200 font-serif outline-none"></textarea>
+                    </div>
+                </div>
+            </div>
+            
+            <button onclick="saveSettings()" class="w-full bg-yellow-500 hover:bg-yellow-400 text-slate-950 p-3.5 rounded-xl font-black text-lg mt-5 transition-transform flex items-center justify-center gap-2 shadow-xl cursor-pointer">
+                <i class="fa-solid fa-circle-check"></i> 토론 설정 세이브 및 시작하기
+            </button>
+        </div>
+    </div>
+
+    <div id="history-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+        <div class="bg-slate-800 p-6 rounded-2xl w-full max-w-2xl border border-slate-700 max-h-[80vh] overflow-y-auto">
+            <h3 class="text-xl font-bold mb-4 flex items-center justify-between text-white">
+                <span><i class="fa-solid fa-box-archive text-amber-400 mr-2"></i>이전 토론 기록 보관소 (누적 데이터)</span>
+                <button onclick="toggleHistoryModal()" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+            </h3>
+            <div id="history-container" class="space-y-4 text-sm"></div>
+        </div>
+    </div>
+
+<div id="zoom-modal" class="hidden fixed inset-0 bg-black flex flex-col p-8 z-[100] justify-between">
+        <div class="flex items-center justify-between border-b border-gray-800 pb-4 shrink-0">
+            <h2 id="zoom-modal-title" class="text-3xl font-black text-yellow-400 drop-shadow-lg">대형 모니터 뷰어</h2>
+            <button onclick="closeZoomModal()" class="bg-gray-800 hover:bg-gray-700 px-6 py-3 rounded-xl font-bold text-white text-lg cursor-pointer transition-colors shadow-lg">교실 스크린 닫기 ×</button>
+        </div>
+        <div class="flex-1 flex flex-col overflow-y-auto py-8 px-4 justify-center">
+            <div class="m-auto w-full max-w-6xl">
+                <p id="zoom-modal-body" class="text-4xl md:text-5xl font-black text-left md:text-center leading-relaxed md:leading-loose text-white font-serif whitespace-pre-line tracking-wider drop-shadow-2xl"></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function initTeacher() {
+            state.role = 'teacher';
+            
+            // 모달 폼에 기본값 세팅
+            document.getElementById('setup-roster').value = state.roster.join(', ');
+            document.getElementById('setup-topic').value = state.topic;
+            document.getElementById('setup-context').value = state.context;
+            document.getElementById('setup-slides').value = state.slidesUrl;
+            document.getElementById('setup-pro-essay').value = state.proEssay;
+            document.getElementById('setup-con-essay').value = state.conEssay;
+            
+            // 화면 전환 (코드 발급은 대기 상태로)
+            document.getElementById('role-selection-screen').classList.add('hidden');
+            document.getElementById('teacher-dashboard').classList.remove('hidden');
+            document.getElementById('teacher-dashboard').classList.add('flex');
+            
+            document.getElementById('room-code-display').innerText = "설정 대기중...";
+            document.getElementById('qr-img').src = ""; 
+            
+            toggleSettingsModal();
+        }
+
+        function initStudentModal() {
+            const urlParams = new URLSearchParams(window.location.search);
+            if(urlParams.get('room')) document.getElementById('input-room-code').value = urlParams.get('room');
+            document.getElementById('student-modal').classList.remove('hidden');
+        }
+        function closeStudentModal() { document.getElementById('student-modal').classList.add('hidden'); }
+
+        function initStudent() {
+            const code = document.getElementById('input-room-code').value.trim();
+            if(code.length !== 4) return alert('4자리 코드를 입력하세요.');
+            state.role = 'student';
+            document.getElementById('student-room-display').innerText = code;
+            closeStudentModal();
+            document.getElementById('role-selection-screen').classList.add('hidden');
+            document.getElementById('student-dashboard').classList.remove('hidden');
+            document.getElementById('student-dashboard').classList.add('flex');
+            connectNtfy(code);
+            
+            document.getElementById('student-main-content').innerHTML = `
+                <div class="text-center text-white">
+                    <i class="fa-solid fa-spinner fa-spin text-4xl mb-4 text-indigo-400"></i>
+                    <p class="font-bold">선생님 컴퓨터에서 실시간 명단을 가져오는 중입니다...</p>
+                    <p class="text-xs text-slate-400 mt-2 mb-6">잠시 후에도 화면이 넘어가지 않으면 아래 버튼을 눌러주세요.</p>
+                    <button onclick="sendNtfy({ action: 'request_sync' }, 'sync_req')" class="bg-slate-700 hover:bg-slate-600 px-5 py-2.5 rounded-xl text-sm font-bold shadow-md cursor-pointer transition-colors border border-slate-600">
+                        <i class="fa-solid fa-rotate-right mr-1"></i> 명단 수동 다시 요청
+                    </button>
+                </div>`;
+            
+            setTimeout(() => { sendNtfy({ action: 'request_sync' }, 'sync_req'); }, 1000);
+        }
+
+        function renderStudentNameSelection() {
+            const main = document.getElementById('student-main-content');
+            let options = state.roster.map(name => `<option value="${name}">${name}</option>`).join('');
+            main.innerHTML = `
+                <div class="text-center max-w-sm mx-auto">
+                    <h2 class="text-xl font-bold mb-4 text-white">판정단 이름 선택</h2>
+                    <select id="student-name-select" class="w-full bg-slate-900 p-3 rounded-xl text-white font-bold mb-4">${options}</select>
+                    <button onclick="confirmStudentName()" class="w-full bg-emerald-600 p-3 rounded-xl text-lg font-bold text-white cursor-pointer">확인 및 입장</button>
+                </div>`;
+        }
+        
+        function confirmStudentName() {
+            state.studentName = document.getElementById('student-name-select').value;
+            document.getElementById('student-name-display').innerText = `${state.studentName} 배심원`;
+            renderStudent();
+        }
+
+        function toggleSettingsModal() { document.getElementById('settings-modal').classList.toggle('hidden'); }
+        function toggleHistoryModal() { 
+            document.getElementById('history-modal').classList.toggle('hidden'); 
+            if(!document.getElementById('history-modal').classList.contains('hidden')) renderHistoryList();
+        }
+
+        function saveSettings() {
+            const rosterRaw = document.getElementById('setup-roster').value;
+            state.roster = rosterRaw.split(',').map(s => s.trim()).filter(s => s.length > 0);
+
+            state.topic = document.getElementById('setup-topic').value;
+            state.context = document.getElementById('setup-context').value;
+            state.slidesUrl = document.getElementById('setup-slides').value;
+            state.proEssay = document.getElementById('setup-pro-essay').value;
+            state.conEssay = document.getElementById('setup-con-essay').value;
+            
+            // 최초 설정 시에만 방 코드 생성 및 접속 시작
+            if (!state.roomCode) {
+                const code = generateRoomCode();
+                state.roomCode = code; 
+                document.getElementById('room-code-display').innerText = code;
+                
+                let currentUrl = window.location.href.split('?')[0];
+                document.getElementById('qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(currentUrl + '?room=' + code)}`;
+                
+                connectNtfy(code);
+                jumpToStep(0);
+            } else {
+                updateTeacherUI(); 
+                syncStepToStudents(); 
+            }
+            
+            toggleSettingsModal(); 
+        }
+
+        function openZoomModal(title, bodyText) { 
+            document.getElementById('zoom-modal-title').innerText = title; 
+            document.getElementById('zoom-modal-body').innerText = bodyText; 
+            document.getElementById('zoom-modal').classList.remove('hidden'); 
+        }
+        
+        function closeZoomModal() { document.getElementById('zoom-modal').classList.add('hidden'); }
+
+        // 방 전체를 날려버리는 초기화 함수
+        function resetDebateRoom() {
+            if (confirm("🚨 경고: 현재 방을 완전히 폭파하시겠습니까?\n모든 데이터가 삭제되며 접속해 있는 학생들은 강제로 튕겨나갑니다.")) {
+                window.location.href = window.location.href.split('?')[0];
+            }
+        }
+
+        function jumpToStep(stepIdx) { state.currentStep = stepIdx; syncStepToStudents(); updateTeacherUI(); }
+        function nextStep() { if(state.currentStep < 7) jumpToStep(state.currentStep + 1); }
+        function prevStep() { if(state.currentStep > 0) jumpToStep(state.currentStep - 1); }
+
+        function updateTeacherUI() {
+            for(let i=0; i<=7; i++) {
+                const btn = document.getElementById(`btn-step-${i}`);
+                if(btn) btn.className = (i === state.currentStep) ? "flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl step-active shadow-lg" : "flex-1 min-w-[105px] text-xs py-2 px-1 rounded-xl step-inactive hover:bg-slate-700 cursor-pointer";
+            }
+            const currentVotes = state.votes[`step${state.currentStep}`] || [];
+            document.getElementById('vote-count-badge').innerText = `${currentVotes.length} / ${state.roster.length}`;
+            document.getElementById('roster-list').innerHTML = state.roster.map(name => {
+                const vote = currentVotes.find(v => v.name === name);
+                let badge = `<span class="text-xs bg-slate-700 text-slate-400 px-2 py-0.5 rounded">대기</span>`;
+                if(vote) badge = vote.pick === 'pro' ? `<span class="text-xs bg-indigo-600 text-white px-2 py-0.5 rounded">찬성</span>` : `<span class="text-xs bg-emerald-600 text-white px-2 py-0.5 rounded">반대</span>`;
+                return `<div class="flex items-center justify-between p-2 rounded-xl bg-slate-900/60 border border-slate-700/50"><span>${name}</span>${badge}</div>`;
+            }).join('');
+            renderTeacherStepContent();
+        }
+
+// ▼▼▼ 교체할 processTextIntelligence 함수 ▼▼▼
+// 1. 맨 윗줄에 btn = null 이 추가되었습니다.
+async function processTextIntelligence(field, btn = null) {
+    let inputText = "";
+    let stageName = "";
+
+    if (field === 'essay') {
+        inputText = "찬성측 주장:\n" + state.proEssay + "\n\n반대측 주장:\n" + state.conEssay;
+        stageName = "주장 펼치기 (입론)";
+    } else if (field === 'rebuttal') {
+        state.rebuttalRaw = document.getElementById('teacher-integrated-rebuttal').value;
+        inputText = state.rebuttalRaw;
+        stageName = "반론하기 (교차 질의)";
+    } else if (field === 'closing') {
+        state.closingRaw = document.getElementById('teacher-integrated-closing').value;
+        inputText = state.closingRaw;
+        stageName = "최종 주장 다지기";
+    }
+
+    if (!inputText || !inputText.trim()) return alert("분석할 텍스트가 없습니다.");
+
+    // 버튼 상태 변경
+    // 2. 원래 있던 const btn = window.event... 줄은 삭제했습니다.
+    let originalText = "분석 중...";
+    if (btn) {
+        originalText = btn.innerHTML;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> AI 분석 중 (팝업 확인)...`;
+        btn.disabled = true;
+    }
+
+// ... (이 아래로는 프롬프트 작성(prompt = `...`) 및 try-catch 블록이 그대로 이어집니다) ...
+
+    // ⭐️ 프롬프트 수정: 점수 요구 항목을 완전히 삭제
+    const prompt = `
+    너는 초등학교 토론 대회의 최고 전문 심판관이야.
+    현재 토론 주제는 "${state.topic}"야.
+    이번 평가 단계는 [${stageName}] 단계야.
+
+    다음 기준에 따라 분석해줘:
+    1. 찬성 측 핵심 요약 및 칭찬할 점
+    2. 반대 측 핵심 요약 및 칭찬할 점
+    3. 양측 모두에게 주는 보완점 조언
+
+    [데이터 시작]
+    ${inputText}
+    [데이터 끝]
+    
+    주의: 절대 JSON 형식을 사용하지 말고, 초등학생들이 읽기 편한 줄글 형태로 다정하게 작성해줘. 점수는 절대 매기지 마.
+    `;
+
+    try {
+        // 대형 스크린 팝업창 띄우기
+        openZoomModal(`🤖 AI 심판 분석: [${stageName}]`, "분석을 시작합니다...\n\n");
+        const resultDisplay = document.getElementById('zoom-modal-body');
+
+        // 스트리밍 요청 시작 및 실시간 텍스트 출력
+        await requestGemini(prompt, (chunk) => {
+            if (resultDisplay.textContent.includes("분석을 시작합니다...")) {
+                resultDisplay.textContent = "";
+            }
+            resultDisplay.textContent += chunk; 
+        });
+        
+        console.log(`[${stageName}] 분석 완료`);
+
+    } catch (error) {
+        console.error("AI 분석 중 오류 발생:", error);
+        alert(`AI 통신 중 오류가 발생했습니다: ${error.message}`);
+    } finally {
+        // 버튼 상태 복구
+        if (btn) {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }
+        syncStepToStudents(); 
+        updateTeacherUI();
+    }
+}
+// ▲▲▲ 여기까지 교체 ▲▲▲
+
+        function pushCurrentToHistory() {
+            const step0Votes = state.votes.step0 || [];
+            const step5Votes = state.votes.step5 || [];
+            const s5Pro = step5Votes.filter(v => v.pick === 'pro').length;
+            const s5Con = step5Votes.filter(v => v.pick === 'con').length;
+            const totalS5 = s5Pro + s5Con || 1;
+            const voteProScore = (s5Pro / totalS5) * 100;
+            const voteConScore = (s5Con / totalS5) * 100;
+            
+            const finalProScore = Math.round((state.aiScores.pro * 0.3) + (voteProScore * 0.7));
+            const finalConScore = Math.round((state.aiScores.con * 0.3) + (voteConScore * 0.7));
+            const winner = finalProScore > finalConScore ? '🔵 찬성 승리' : (finalConScore > finalProScore ? '🟢 반대 승리' : '🤝 무승부');
+
+            state.history = state.history || []; 
+            state.history.push({
+                topic: state.topic, date: new Date().toLocaleTimeString(),
+                prePro: step0Votes.filter(v => v.pick === 'pro').length, preCon: step0Votes.filter(v => v.pick === 'con').length,
+                finalPro: finalProScore, finalCon: finalConScore, winner: winner
+            });
+        }
+
+        function renderHistoryList() {
+            const container = document.getElementById('history-container');
+            if(!state.history || state.history.length === 0) {
+                container.innerHTML = `<p class="text-slate-400 text-center py-8">아직 누적된 이전 토론 완료 기록이 없습니다.</p>`;
+                return;
+            }
+            container.innerHTML = state.history.map((h, index) => `
+                <div class="bg-slate-900 border border-slate-700 p-4 rounded-xl space-y-2">
+                    <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                        <span class="font-bold text-yellow-400">[기록 #${index+1}] ${h.date}</span>
+                        <span class="bg-indigo-900 text-indigo-200 text-xs px-2 py-0.5 rounded font-bold">${h.winner}</span>
+                    </div>
+                    <p class="text-white font-medium">주제: ${h.topic}</p>
+                </div>`).join('');
+        }
+
+        function renderTeacherStepContent() {
+            const container = document.getElementById('teacher-step-content');
+            switch(state.currentStep) {
+                case 0:
+                    container.innerHTML = `
+                        <div class="text-center mb-4"><h2 class="text-2xl font-black text-white">0. 여론 사전조사</h2><p class="text-slate-400 text-sm">토론 시작 전, 배심원단의 여론을 조사합니다.</p></div>
+                        <div class="bg-slate-900 p-4 rounded-xl mb-4 text-center"><h3 class="text-yellow-300 font-bold">"${state.topic}"</h3></div>
+                        <div class="w-full max-w-sm mx-auto h-44"><canvas id="chart-step0"></canvas></div>`;
+                    initChart('chart-step0', 'step0'); break;
+case 1:
+                    let slideElement = `
+                        <div class="w-full max-w-4xl mx-auto bg-slate-900 rounded-xl overflow-hidden border border-slate-700 shadow-inner flex flex-col items-center justify-center p-8 min-h-[280px] text-center">
+                            <i class="fa-solid fa-chalkboard text-5xl text-slate-600 mb-3"></i>
+                            <p class="text-sm text-slate-400">구글 슬라이드 임베드용 URL이 등록되지 않았습니다.</p>
+                        </div>`;
+                    if (state.slidesUrl && state.slidesUrl.trim() !== '') {
+                        slideElement = `
+                            <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                                <div class="bg-slate-900 rounded-xl overflow-hidden border border-slate-700 shadow-2xl">
+                                    <iframe src="${state.slidesUrl}" frameborder="0" width="100%" height="450" allowfullscreen="true" class="w-full bg-slate-950"></iframe>
+                                </div>
+                                <div class="text-center">
+                                    <button onclick="openSlideZoom()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-2xl shadow-md transition-all flex items-center justify-center gap-3 mx-auto cursor-pointer border border-indigo-500">
+                                        <i class="fa-solid fa-display text-yellow-400"></i> 교실 TV 전체 화면으로 보기
+                                    </button>
+                                </div>
+                            </div>`;
+                    }
+                    container.innerHTML = `
+                        <div class="text-center mb-4"><h2 class="text-2xl font-black text-white">1. 주제 소개 및 안건 분석</h2></div>
+                        <div class="bg-slate-900/80 p-4 rounded-xl font-sans max-w-3xl mx-auto mb-4 border border-slate-700/40"><p class="text-slate-300 text-sm leading-relaxed">${state.context}</p></div>
+                        ${slideElement}`; break;
+                                        case 2:
+                    container.innerHTML = `
+                        <div class="text-center mb-4">
+                            <h2 class="text-2xl font-black text-white">2. 주장 펼치기 (찬반 입론 가이드)</h2>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto mb-4">
+                            <div class="bg-indigo-950/40 border border-indigo-500/30 rounded-2xl p-4 flex flex-col justify-between">
+                                <div><span class="text-sm font-bold text-indigo-400 block mb-2">🔵 찬성 측 준비 논설문</span>
+                                <p class="text-slate-300 text-xs leading-relaxed line-clamp-5 whitespace-pre-wrap font-serif bg-slate-900/60 p-3 rounded-xl border border-slate-800">${state.proEssay}</p></div>
+                                <button onclick="openZoomModal('🔵 찬성 주장 펼치기', state.proEssay)" class="mt-3 w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold py-2 px-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-md"><i class="fa-solid fa-expand"></i> 대형 스크린 확대</button>
+                            </div>
+                            <div class="bg-emerald-950/40 border border-emerald-500/30 rounded-2xl p-4 flex flex-col justify-between">
+                                <div><span class="text-sm font-bold text-emerald-400 block mb-2">🟢 반대 측 준비 논설문</span>
+                                <p class="text-slate-300 text-xs leading-relaxed line-clamp-5 whitespace-pre-wrap font-serif bg-slate-900/60 p-3 rounded-xl border border-slate-800">${state.conEssay}</p></div>
+                                <button onclick="openZoomModal('🟢 반대 주장 펼치기', state.conEssay)" class="mt-3 w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2 px-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-md"><i class="fa-solid fa-expand"></i> 대형 스크린 확대</button>
+                            </div>
+                        </div>
+                        <div class="text-center">
+<button onclick="processTextIntelligence('essay', this)" class="bg-amber-600 text-sm px-6 py-2.5 rounded-xl font-black text-white cursor-pointer hover:bg-amber-500 shadow-md">                                <i class="fa-solid fa-scale-balanced mr-1"></i> AI 심판: 양측 주장 타당성 및 논리력 평가 가동
+                            </button>
+                        </div>`; break;
+ case 3:
+    container.innerHTML = `
+        <div class="text-center mb-3">
+            <h2 class="text-2xl font-black text-white">3. 반론하기</h2>
+            <p class="text-slate-400 text-xs mt-1">
+                네이버 클로바노트 등에서 추출한 단일 전체 텍스트 기록을 아래 박스에 통째로 붙여넣으세요.
+            </p>
+        </div>
+
+        <div class="max-w-3xl mx-auto space-y-3">
+            <div>
+                <label class="block text-xs text-yellow-400 font-bold mb-1">
+                    📋 네이버 클로바노트 / 전체 대화 녹취록 붙여넣기
+                </label>
+                <textarea
+                    id="teacher-integrated-rebuttal"
+                    rows="5"
+                    class="w-full bg-slate-950 p-3 text-xs rounded-xl border border-slate-700 text-slate-200 font-mono leading-relaxed outline-none focus:border-indigo-500"
+                    placeholder="참석자1(찬성): ...\n참석자2(반대): ..."
+                >${state.rebuttalRaw}</textarea>
+            </div>
+
+            <button
+                onclick="processTextIntelligence('rebuttal', this)"
+                class="w-full bg-indigo-600 text-xs px-4 py-2.5 rounded-xl font-black text-white cursor-pointer hover:bg-indigo-500 shadow-md"
+            >
+                <i class="fa-solid fa-scale-balanced mr-1"></i>
+                AI 심판: 반론 분석하기
+            </button>
+
+            <div class="grid grid-cols-2 gap-4 bg-slate-900/90 p-3 rounded-xl text-xs border border-slate-800">
+                <div>
+                    <h4 class="text-indigo-300 font-bold">📢 찬성측 논거 요약추출:</h4>
+                    <p class="text-slate-400 mt-1 font-serif">${state.proRebuttal}</p>
+                </div>
+                <div>
+                    <h4 class="text-emerald-300 font-bold">📢 반대측 논거 요약추출:</h4>
+                    <p class="text-slate-400 mt-1 font-serif">${state.conRebuttal}</p>
+                </div>
+            </div>
+        </div>
+    `;
+    break;
+case 4:
+    container.innerHTML = `
+        <div class="text-center mb-3">
+            <h2 class="text-2xl font-black text-white">4. 주장 다지기</h2>
+        </div>
+
+        <div class="max-w-3xl mx-auto space-y-3">
+            <div>
+                <label class="block text-xs text-yellow-400 font-bold mb-1">
+                    📋 주장 다지기 통합 녹취록 입력
+                </label>
+                <textarea
+                    id="teacher-integrated-closing"
+                    rows="4"
+                    class="w-full bg-slate-950 p-3 text-xs rounded-xl border border-slate-700 text-slate-200 font-mono leading-relaxed outline-none focus:border-indigo-500"
+                >${state.closingRaw}</textarea>
+            </div>
+
+            <button
+                onclick="processTextIntelligence('closing', this)"
+                class="w-full bg-emerald-600 text-xs px-4 py-2.5 rounded-xl font-black text-white cursor-pointer hover:bg-emerald-500 shadow-md"
+            >
+                <i class="fa-solid fa-scale-balanced mr-1"></i>
+                AI 심판: 최종 주장 분석하기
+            </button>
+
+            <div class="grid grid-cols-2 gap-4 bg-slate-900/90 p-3 rounded-xl text-xs border border-slate-800">
+                <div>
+                    <h4 class="text-indigo-300 font-bold">📢 찬성 다지기 요약:</h4>
+                    <p class="text-slate-400 mt-1 font-serif">${state.proClosing}</p>
+                </div>
+                <div>
+                    <h4 class="text-emerald-300 font-bold">📢 반대 다지기 요약:</h4>
+                    <p class="text-slate-400 mt-1 font-serif">${state.conClosing}</p>
+                </div>
+            </div>
+        </div>
+    `;
+    break;
+                case 5:
+                    container.innerHTML = `<div class="text-center mb-4"><h2 class="text-2xl font-black text-white">5. 최종 투표</h2></div>
+                        <div class="w-full max-w-sm mx-auto h-44"><canvas id="chart-step5"></canvas></div>`;
+                    initChart('chart-step5', 'step5'); break;
+                case 6:
+                    container.innerHTML = `
+                        <div class="text-center mb-6"><h2 class="text-3xl font-black text-white drop-shadow-md">6. AI 심판진 다차원 종합 평가</h2></div>
+                        <div class="max-w-4xl mx-auto bg-slate-900 p-8 rounded-3xl border border-slate-700 shadow-2xl space-y-8">
+                            
+                            <div class="space-y-4">
+                                <div id="ai-round-1" class="hidden opacity-0 transition-opacity duration-1000 flex items-center justify-between p-5 rounded-2xl bg-slate-950 border border-slate-800 shadow-inner">
+                                    <span class="font-bold text-slate-300 text-xl">1R: 주장 펼치기</span>
+                                    <div class="flex gap-8 font-mono font-black text-3xl">
+                                        <span class="text-indigo-400">🔵 ${state.aiRoundScores.essay.pro}점</span>
+                                        <span class="text-emerald-400">🟢 ${state.aiRoundScores.essay.con}점</span>
+                                    </div>
+                                </div>
+                                <div id="ai-round-2" class="hidden opacity-0 transition-opacity duration-1000 flex items-center justify-between p-5 rounded-2xl bg-slate-950 border border-slate-800 shadow-inner">
+                                    <span class="font-bold text-slate-300 text-xl">2R: 반론하기</span>
+                                    <div class="flex gap-8 font-mono font-black text-3xl">
+                                        <span class="text-indigo-400">🔵 ${state.aiRoundScores.rebuttal.pro}점</span>
+                                        <span class="text-emerald-400">🟢 ${state.aiRoundScores.rebuttal.con}점</span>
+                                    </div>
+                                </div>
+                                <div id="ai-round-3" class="hidden opacity-0 transition-opacity duration-1000 flex items-center justify-between p-5 rounded-2xl bg-slate-950 border border-slate-800 shadow-inner">
+                                    <span class="font-bold text-slate-300 text-xl">3R: 주장 다지기</span>
+                                    <div class="flex gap-8 font-mono font-black text-3xl">
+                                        <span class="text-indigo-400">🔵 ${state.aiRoundScores.closing.pro}점</span>
+                                        <span class="text-emerald-400">🟢 ${state.aiRoundScores.closing.con}점</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="ai-total-scores" class="hidden opacity-0 transition-opacity duration-1000 grid grid-cols-2 gap-8 text-center mt-8">
+                                <div class="bg-indigo-950/60 p-8 rounded-3xl border-2 border-indigo-600 shadow-[0_0_20px_rgba(79,70,229,0.4)] transform hover:scale-105 transition-transform">
+                                    <p class="text-lg text-indigo-400 font-bold mb-3">종합 찬성 평점</p>
+                                    <p class="text-6xl md:text-7xl font-black text-indigo-300 font-mono drop-shadow-xl">${state.aiScores.pro}점</p>
+                                </div>
+                                <div class="bg-emerald-950/60 p-8 rounded-3xl border-2 border-emerald-600 shadow-[0_0_20px_rgba(16,185,129,0.4)] transform hover:scale-105 transition-transform">
+                                    <p class="text-lg text-emerald-400 font-bold mb-3">종합 반대 평점</p>
+                                    <p class="text-6xl md:text-7xl font-black text-emerald-300 font-mono drop-shadow-xl">${state.aiScores.con}점</p>
+                                </div>
+                            </div>
+                            
+                            <div id="ai-analysis-text" class="hidden opacity-0 transition-opacity duration-1000 bg-slate-950 p-6 rounded-2xl text-base leading-loose text-slate-300 font-serif border border-slate-700 shadow-lg mt-8">
+                                <strong class="text-yellow-400 font-sans block mb-3 text-xl"><i class="fa-solid fa-wand-magic-sparkles mr-2"></i>[Gemini 인공지능 토론 정성 평가 총평]</strong>
+                                <p class="whitespace-pre-wrap">${state.aiAnalysis}</p>
+                            </div>
+                        </div>`;
+                        
+                    const showEl = (id, delay) => {
+                        setTimeout(() => {
+                            const el = document.getElementById(id);
+                            if(el) {
+                                el.classList.remove('hidden');
+                                void el.offsetWidth; 
+                                el.classList.remove('opacity-0');
+                            }
+                        }, delay);
+                    };
+
+                    showEl('ai-round-1', 500);    
+                    showEl('ai-round-2', 2500);   
+                    showEl('ai-round-3', 4500);   
+                    showEl('ai-total-scores', 7000); 
+                    showEl('ai-analysis-text', 9000); 
+                    break;
+                case 7:
+                    container.innerHTML = `
+                        <div class="text-center mb-4"><h2 class="text-3xl font-black text-yellow-400 drop-shadow-md">7. 최종 결과</h2></div>
+                        <div class="max-w-4xl mx-auto bg-slate-950 p-8 rounded-3xl border-2 border-slate-800 shadow-2xl" id="sequence-display-box">
+                            <div class="text-center py-10" id="seq-loader"><i class="fa-solid fa-circle-notch fa-spin text-5xl text-indigo-400"></i><p class="text-sm text-slate-400 mt-4 font-bold">시간의 기류에 따른 교실 여론 연동 트래킹을 복합 분석 중...</p></div>
+                        </div>`;
+                    startSequenceProduction(); break;
+            }
+        }
+
+        function startSequenceProduction() {
+            setTimeout(() => {
+                const box = document.getElementById('sequence-display-box'); if(!box) return;
+                const s0Pro = (state.votes.step0 || []).filter(v=>v.pick==='pro').length;
+                const s0Con = (state.votes.step0 || []).filter(v=>v.pick==='con').length;
+                const s2Pro = (state.votes.step2 || []).filter(v=>v.pick==='pro').length;
+                const s2Con = (state.votes.step2 || []).filter(v=>v.pick==='con').length;
+                const s3Pro = (state.votes.step3 || []).filter(v=>v.pick==='pro').length;
+                const s3Con = (state.votes.step3 || []).filter(v=>v.pick==='con').length;
+                const s5Pro = (state.votes.step5 || []).filter(v=>v.pick==='pro').length;
+                const s5Con = (state.votes.step5 || []).filter(v=>v.pick==='con').length;
+
+                const totalS5 = s5Pro + s5Con || 1;
+                // 최종 점수 산출
+                const finalProScore = Math.round((state.aiScores.pro * 0.3) + ((s5Pro / totalS5) * 100 * 0.7));
+                const finalConScore = Math.round((state.aiScores.con * 0.3) + ((s5Con / totalS5) * 100 * 0.7));
+                let totalWinner = finalProScore > finalConScore ? "🔵 찬성 최종 승리!" : "🟢 반대 최종 승리!";
+                if(finalProScore === finalConScore) totalWinner = "🤝 최종 무승부!";
+
+                box.innerHTML = `<div class="space-y-6" id="timeline-stack"></div>`;
+                const stack = document.getElementById('timeline-stack');
+
+                const addBarChart = (title, pCount, cCount, delay, idNum) => {
+                    setTimeout(() => {
+                        const total = pCount + cCount || 1;
+                        const pPct = (pCount === 0 && cCount === 0) ? 50 : Math.round((pCount / total) * 100);
+                        const cPct = 100 - pPct;
+                        
+                        const div = document.createElement('div');
+                        div.className = "bg-slate-900 p-5 rounded-2xl border border-slate-700 shadow-lg opacity-0 transition-opacity duration-1000";
+                        div.id = `chart-box-${idNum}`;
+                        div.innerHTML = `
+                            <h4 class="text-white font-black mb-3 text-lg flex justify-between items-end">
+                                <span>${title}</span>
+                                <span class="text-sm text-slate-400 font-medium">총 ${pCount+cCount}명 투표</span>
+                            </h4>
+                            <div class="flex h-10 rounded-full overflow-hidden w-full bg-slate-800 shadow-inner">
+                                <div class="bg-indigo-500 flex items-center justify-start px-4 text-sm font-black text-white transition-all duration-[1500ms] ease-out w-0" id="bar-p-${idNum}">🔵 ${pPct}%</div>
+                                <div class="bg-emerald-500 flex items-center justify-end px-4 text-sm font-black text-white transition-all duration-[1500ms] ease-out w-0" id="bar-c-${idNum}">${cPct}% 🟢</div>
+                            </div>
+                        `;
+                        stack.appendChild(div);
+                        
+                        void div.offsetWidth;
+                        div.classList.remove('opacity-0');
+                        
+                        setTimeout(() => {
+                            const bp = document.getElementById(`bar-p-${idNum}`);
+                            const bc = document.getElementById(`bar-c-${idNum}`);
+                            if(bp) bp.style.width = pPct + '%';
+                            if(bc) bc.style.width = cPct + '%';
+                        }, 300);
+                    }, delay);
+                };
+
+                addBarChart("⏳ [1] 여론 사전조사", s0Pro, s0Con, 500, 1);
+                addBarChart("⏳ [2] 주장 펼치기 투표", s2Pro, s2Con, 3500, 2);
+                addBarChart("⏳ [3] 반론하기", s3Pro, s3Con, 6500, 3);
+                addBarChart("⏳ [4] 최종 투표", s5Pro, s5Con, 9500, 4);
+
+                setTimeout(() => {
+                    const suspenseBox = document.createElement('div');
+                    suspenseBox.id = "suspense-box";
+                    suspenseBox.className = "mt-8 p-6 bg-slate-900 border-2 border-yellow-500/50 rounded-2xl text-center shadow-[0_0_20px_rgba(234,179,8,0.2)] opacity-0 transition-opacity duration-1000";
+                    suspenseBox.innerHTML = `
+                        <h4 class="text-2xl font-black text-white mb-4 animate-pulse"><i class="fa-solid fa-bolt text-yellow-400 mr-2"></i>투표 결과와 AI 점수를 융합하여 최종 결과를 계산 중 입니다... 최종 결과는?!</h4>
+                        <div class="flex h-12 rounded-full overflow-hidden w-full bg-slate-800 shadow-inner relative">
+                            <div id="suspense-bar" class="bg-indigo-600 flex items-center justify-end px-4 text-sm font-black text-white animate-tug" style="width: 50%;">⚔️</div>
+                            <div class="flex-1 bg-emerald-600"></div>
+                        </div>
+                    `;
+                    stack.appendChild(suspenseBox);
+                    void suspenseBox.offsetWidth;
+                    suspenseBox.classList.remove('opacity-0');
+                }, 12500);
+
+                setTimeout(() => {
+                    const suspenseBar = document.getElementById('suspense-bar');
+                    if(suspenseBar) {
+                        suspenseBar.classList.remove('animate-tug');
+                        suspenseBar.style.transition = 'width 1s ease-out';
+                        suspenseBar.style.width = finalProScore + '%';
+                        suspenseBar.innerHTML = '결과 도출 완료!';
+                    }
+
+                    const winnerBox = document.createElement('div');
+                    winnerBox.className = "mt-6 p-10 bg-gradient-to-br from-slate-900 to-slate-950 border-4 border-yellow-400 rounded-3xl text-center space-y-6 shadow-[0_0_40px_rgba(250,204,21,0.5)] opacity-0 scale-95 transform transition-all duration-1000";
+                    winnerBox.innerHTML = `
+                        <span class="bg-yellow-400 text-slate-950 font-black text-lg px-6 py-2 rounded-full tracking-widest shadow-md">FINAL WINNER</span>
+                        <h3 class="text-5xl md:text-6xl font-black text-yellow-300 drop-shadow-2xl animate-pulse mt-6">${totalWinner}</h3>
+                        <div class="flex justify-center gap-10 mt-8 font-mono text-2xl md:text-3xl bg-slate-900/80 inline-flex mx-auto p-4 rounded-2xl border border-slate-700">
+                            <span class="text-indigo-400 font-black">🔵 찬성 ${finalProScore}점</span>
+                            <span class="text-emerald-400 font-black">🟢 반대 ${finalConScore}점</span>
+                        </div>
+                    `;
+                    stack.appendChild(winnerBox);
+                    
+                    void winnerBox.offsetWidth;
+                    winnerBox.classList.remove('opacity-0', 'scale-95');
+                    
+                    canvasConfetti({ particleCount: 300, spread: 150, origin: { y: 0.6 }, colors: ['#facc15', '#4f46e5', '#10b981', '#f87171'] });
+                    pushCurrentToHistory();
+                }, 17500); 
+            }, 200);
+        }
+
+        function initChart(id, key) {
+            setTimeout(() => {
+                const ctx = document.getElementById(id); if(!ctx) return;
+                const v = state.votes[key] || [];
+                const pro = v.filter(x=>x.pick==='pro').length;
+                const con = v.filter(x=>x.pick==='con').length;
+                if(myChart) myChart.destroy();
+                myChart = new Chart(ctx, {
+                    type: 'doughnut', data: { labels: ['찬성', '반대'], datasets: [{ data: [pro===0&&con===0?1:pro, con], backgroundColor: ['#4f46e5', '#10b981'], borderWidth: 0 }] },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#cbd5e1' } } } }
+                });
+            }, 100);
+        }
+
+        function simulateVotes() {
+            const k = `step${state.currentStep}`;
+            if(![0,2,3,5].includes(state.currentStep)) return alert("현재 단계는 수집/투표 단계 구간이 아닙니다.");
+            state.votes[k] = state.roster.map(n => ({ name: n, step: state.currentStep, pick: Math.random() > 0.45 ? 'pro' : 'con' }));
+            updateTeacherUI();
+        }
+    </script>
+
+    <script>
+        function renderStudent() {
+            if(state.role !== 'student' || !state.studentName) return;
+            const main = document.getElementById('student-main-content');
+            const k = `step${state.currentStep}`;
+            const voted = (state.votes[k] || []).find(v => v.name === state.studentName);
+
+            if([0, 2, 3, 5].includes(state.currentStep)) {
+                if(voted) {
+                    main.innerHTML = `<div class="text-center"><i class="fa-solid fa-circle-check text-4xl text-emerald-400 mb-2"></i><h3 class="text-lg font-bold text-white">제출 완료</h3><p class="text-xs text-slate-400 mt-2">선생님이 다음 단계로 전환할 때까지 실시간 연동 대기 모드입니다.</p></div>`;
+                } else {
+                    main.innerHTML = `
+                        <div class="text-center mb-4"><h3 class="text-lg font-bold text-white">실시간 투표 평가단</h3><p class="text-slate-400 text-xs mt-1">"${state.topic}"</p></div>
+                        <div class="grid grid-cols-1 gap-3 max-w-xs mx-auto w-full">
+                            <button onclick="submitStudentVote('pro')" class="bg-indigo-600 p-4 rounded-xl font-bold text-white text-sm flex justify-between items-center cursor-pointer hover:bg-indigo-500"><span>🔵 찬성 측 주장에 투표</span><i class="fa-solid fa-chevron-right"></i></button>
+                            <button onclick="submitStudentVote('con')" class="bg-emerald-600 p-4 rounded-xl font-bold text-white text-sm flex justify-between items-center cursor-pointer hover:bg-emerald-500"><span>🟢 반대 측 주장에 투표</span><i class="fa-solid fa-chevron-right"></i></button>
+                        </div>`;
+                }
+            } else {
+                main.innerHTML = `<div class="text-center"><i class="fa-solid fa-arrows-spin text-4xl text-indigo-400 fa-spin mb-3"></i><h4 class="text-sm font-bold text-slate-300">토론 분석 및 참관 단계</h4><p class="text-xs text-slate-500 mt-1">교실 칠판 스크린 화면을 참고해 주세요.</p></div>`;
+            }
+        }
+
+        async function submitStudentVote(pick) {
+            const p = { name: state.studentName, step: state.currentStep, pick: pick };
+            await sendNtfy(p, 'vote');
+            if(!state.votes[`step${state.currentStep}`]) state.votes[`step${state.currentStep}`] = [];
+            state.votes[`step${state.currentStep}`].push(p);
+            renderStudent();
+        }
+    </script>
+</body>
+</html>
